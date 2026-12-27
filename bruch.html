@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bruch-Rennen</title>
+<meta name="claude:search" content="Ein Autorennspiel zum Bruchrechnen für die 6. Klasse. Man lenkt ein Auto, schaltet mit Bruchaufgaben Rennen frei, tankt und fährt dann gegen einen Gegner. Kürzen, Erweitern, Vergleichen und die vier Grundrechenarten.">
+<style>
+:root{box-sizing:border-box;--bg:#e4f0e2;--card:#fff;--ink:#14233b;--road:#3d4350;--red:#d7263d;--ok:#16803c;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#10201a;--card:#1d2b33;--ink:#eef4ff;--road:#2a2f3a;--ok:#4cd17a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#10201a;--card:#1d2b33;--ink:#eef4ff;--road:#2a2f3a;--ok:#4cd17a}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:14px}
+h1{font:italic 900 2rem/1.1 system-ui;margin:4px 0 10px}
+canvas{display:block;width:100%;max-height:52vh;aspect-ratio:3/4;margin:auto;background:var(--road);border-radius:12px;touch-action:none}
+.bar{height:18px;border:2px solid var(--ink);border-radius:9px;overflow:hidden;margin:6px 0}
+#fuel{height:100%;background:var(--ok)}
+.steer{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.box{background:var(--card);border-radius:14px;padding:16px;margin-top:14px;text-align:center}
+#q{font-size:1.5rem;min-height:3.2em;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px}
+.f{display:inline-flex;flex-direction:column;line-height:1.2;vertical-align:middle;font-weight:700}
+.f span:first-child{border-bottom:2px solid;padding:0 6px}
+#a{display:grid;gap:10px;justify-items:stretch}
+.frac{display:grid;justify-content:center;gap:8px}
+.frac input:first-child{border-bottom-width:5px}
+input{font:inherit;font-size:1.4rem;text-align:center;width:9em;max-width:100%;justify-self:center;padding:8px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink)}
+input.r{border-color:var(--ok)}
+input.w{border-color:var(--red)}
+button{font:inherit;font-size:1.25rem;min-height:66px;border:2px solid var(--ink);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
+button.r{border-color:var(--ok);background:var(--ok);color:#fff}
+button.w{border-color:var(--red);background:var(--red);color:#fff}
+#msg{min-height:3em;margin:10px 0 0}
+#next{width:100%;min-height:48px}
+[hidden]{display:none!important}
+#menu{display:grid;gap:10px}
+#menu button{width:100%}
+button:disabled{opacity:.55}
+.steer button{touch-action:none;user-select:none;-webkit-user-select:none}
+</style>
+</head>
+<body>
+<main><a href="index.html" style="color:inherit">← Menü</a>
+<h1>Bruch-Rennen</h1>
+<div id="menu"></div>
+<div id="drive" hidden>
+<div id="info"></div>
+<canvas id="c" width="300" height="400"></canvas>
+<div class="steer"><button id="l" aria-label="Nach links">◀</button><button id="r" aria-label="Nach rechts">▶</button></div>
+<button id="fire" style="width:100%;margin-top:10px" hidden></button>
+</div>
+<div class="box" id="pump" hidden>
+<strong id="title"></strong>
+<div class="bar"><div id="fuel"></div></div>
+<div id="q"></div><div id="a"></div>
+<p id="msg" aria-live="polite"></p>
+<button id="next" hidden></button>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const R=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const g=(a,b)=>b?g(b,a%b):a;
+const F=(z,n)=>`<span class="f"><span>${z}</span><span>${n}</span></span>`;
+const S=(z,n)=>{const t=g(z,n);z/=t;n/=t;return n==1?`${z}`:F(z,n)};
+function proper(){let n=R(2,9),z=R(1,n-1),t=g(z,n);return[z/t,n/t]}
+function task(){
+ const k=R(0,6);let[a,b]=proper(),[c,d]=proper(),q,ok,w,tip;
+ if(k<2){ // plus, minus
+  if(k==1&&a*d<c*b)[a,b,c,d]=[c,d,a,b];
+  const s=k?-1:1,z=a*d+s*c*b,n=b*d;
+  q=F(a,b)+(k?'−':'+')+F(c,d)+'=';ok=S(z,n);
+  w=[S(Math.abs(a+s*c),b+d),S(z+1,n),S(z+b,n),S(z+d,n)];
+  tip=`Auf den Hauptnenner bringen: ${F(a*d,n)} ${k?'−':'+'} ${F(c*b,n)}`;
+ }else if(k==2){q=F(a,b)+'·'+F(c,d)+'=';ok=S(a*c,b*d);w=[S(a*d,b*c),S(a+c,b+d),S(a*c,b+d),S(a*c+1,b*d)];tip='Zähler mal Zähler, Nenner mal Nenner, dann kürzen.'}
+ else if(k==3){q=F(a,b)+':'+F(c,d)+'=';ok=S(a*d,b*c);w=[S(a*c,b*d),S(b*c,a*d),S(a*d+1,b*c),S(a*d,b*c+1)];tip='Mit dem Kehrbruch malnehmen.'}
+ else if(k==4){const t=R(2,9);q='Kürze vollständig: '+F(a*t,b*t);ok=F(a,b);w=[F(a+1,b),F(a,b+1),F(b,a),F(a+1,b+1)];tip=`Zähler und Nenner durch ${t} teilen.`}
+ else if(k==5){const e=R(1,4),z=R(1,b-1);q=`Als unechter Bruch: ${e} ${F(z,b)}`;ok=F(e*b+z,b);w=[F(e+z,b),F(e*z,b),F(e*b+z+1,b),F(e*b+z,b+e)];tip=`${e} · ${b} + ${z} = ${e*b+z}, der Nenner bleibt.`}
+ else{const n=[2,4,5,10,20,25][R(0,5)],z=R(1,n-1),v=z/n,D=x=>String(+x.toFixed(3)).replace('.',',');q='Als Dezimalzahl: '+F(z,n);ok=D(v);w=[D(v/10),D(v+.1),D(z+n/10),D(v+.05),D(1-v+.01)];tip=`Auf Hundertstel erweitern: ${F(z*100/n,100)}`}
+ const o=[ok];for(const x of w)if(o.length<4&&!o.includes(x))o.push(x);
+ for(let i=2;o.length<4;i++){const x=S(i,i+11);if(!o.includes(x))o.push(x)}
+ o.sort(()=>Math.random()-.5);return{q,ok,o,tip};
+}
+const races=[['Waldstrecke','#3c8d40'],['Wüstenstrecke','#d9a85b'],['Strandstrecke','#e8cf8a'],['Schneestrecke','#cfe6f2'],['Nachtstrecke','#17283f'],['Dschungelstrecke','#176b3a'],['Vulkanstrecke','#5a2a22'],['Weltraumstrecke','#2b1d52']].map(([n,g],i)=>({n,g,v:15.6+i*.7,lvl:i+1,night:i==4||i>5}));
+let open=0;try{open=Number(localStorage.getItem('bruchOpen'))||0}catch(e){}
+const show=id=>['menu','drive','pump'].forEach(i=>$(i).hidden=i!==id);
+function menu(text){
+ show('menu');$('menu').innerHTML=`<p>${text||'Schalte ein Rennen frei, tanke und gewinne!'}</p>`;
+ races.forEach((r,i)=>{const b=document.createElement('button');
+  b.textContent=(i<open?'🏁 ':'🔒 ')+'Level '+r.lvl+': '+r.n+(i>3?' ⚡':'');b.disabled=i>open;
+  b.onclick=()=>{const tank=()=>quiz('⛽ Vor dem Rennen: volltanken',3,()=>race(r));
+   i<open?tank():quiz('🔓 '+r.n+' freischalten',3,()=>{open=i+1;try{localStorage.setItem('bruchOpen',open)}catch(e){}tank()})};
+  $('menu').appendChild(b)});
+}
+function quiz(title,need,done){
+ let got=0;show('pump');
+ const ask=()=>{
+  const t=task(),dec=t.ok.includes(','),exact=/^(Kürze|Als unechter)/.test(t.q);
+  $('title').textContent=`${title} (${got} von ${need})`;$('fuel').style.width=got/need*100+'%';
+  $('q').innerHTML=t.q;$('msg').textContent='';$('next').hidden=true;
+  $('a').innerHTML=(dec?'<input id="z" inputmode="decimal" aria-label="Dezimalzahl" placeholder="z. B. 0,5">':'<div class="frac"><input id="z" inputmode="numeric" aria-label="Zähler oder ganze Zahl" placeholder="Zähler"><input id="n" inputmode="numeric" aria-label="Nenner" placeholder="Nenner"></div>')+'<button id="go">Prüfen</button>';
+  const check=()=>{
+   const zs=$('z').value.trim().replace(',','.'),ns=dec?'':$('n').value.trim();
+   if($('go').disabled||zs==='')return;
+   const z=Number(zs),n=ns===''?1:Number(ns),p=(t.ok.match(/\d+/g)||[]).map(Number);
+   const ok=dec?z===Number(t.ok.replace(',','.')):exact?z===p[0]&&n===(p[1]||1):n!==0&&z*(p[1]||1)===p[0]*n;
+   $('a').querySelectorAll('input,button').forEach(y=>y.disabled=true);
+   $('a').querySelectorAll('input').forEach(y=>y.className=ok?'r':'w');
+   if(ok)got++;
+   $('title').textContent=`${title} (${got} von ${need})`;$('fuel').style.width=got/need*100+'%';
+   $('msg').innerHTML=ok?'Richtig!':`Leider falsch. Richtig ist ${t.ok}. ${t.tip}`;
+   $('next').textContent=got<need?'Nächste Aufgabe':'Weiter';$('next').hidden=false;
+   $('next').onclick=got<need?ask:done;
+  };
+  $('go').onclick=check;
+  $('a').querySelectorAll('input').forEach(y=>y.onkeydown=e=>{if(e.key==='Enter')check()});
+ };ask();
+}
+const x=$('c').getContext('2d'),LEN=900;
+let have,spin,shots,cur,px,dist,speed,boost,foes,things,run=false,last,wait,steer=0;
+const box=(c,a,b,w,h,r=4)=>{x.fillStyle=c;x.beginPath();x.roundRect(a,b,w,h,r);x.fill()};
+const dot=(c,a,b,r)=>{x.fillStyle=c;x.beginPath();x.arc(a,b,r,0,7);x.fill()};
+const bend=()=>Math.sin(dist/70)*Math.sin(dist/190+1)*(1.1+cur.lvl*.09);
+const scale=dz=>1/(1+dz/9);
+const sx=(s,l)=>150+(l-px)*170*s+bend()*(1-s)**2*150;
+function kart(cx,cy,s,c,name){
+ x.save();x.translate(cx,cy);x.scale(s,s);
+ box('#0005',-42,-8,84,16,8);
+ box('#111',-46,-30,22,32,7);box('#111',24,-30,22,32,7);
+ box(c,-31,-38,62,32,10);box('#ddd',-18,-14,36,8);dot('#777',-12,-10,5);dot('#777',12,-10,5);
+ box(c,-16,-58,32,26,9);dot('#fff',0,-66,18);box(c,-4,-84,8,22,3);box('#234',-13,-68,26,8);
+ if(name){x.fillStyle='#fff';x.font='bold 20px system-ui';x.fillText(name,0,-92)}
+ x.restore();
+}
+function paint(){
+ const sky=x.createLinearGradient(0,0,0,160);sky.addColorStop(0,cur.night?'#070b22':'#4fb4f5');sky.addColorStop(1,cur.night?'#35407a':'#d8f3ff');
+ x.fillStyle=sky;x.fillRect(0,0,300,160);
+ dot(cur.night?'#eee':'#ffe45c',245,45,20);
+ for(let i=0;i<5;i++)dot(cur.g,(i*90-bend()*40)%400,185,55);
+ x.textAlign='center';
+ for(let y=160;y<400;y+=3){
+  const q=(y-150)/230,s=Math.min(q,1.1),z=9/s-9+dist,odd=Math.floor(z/5)%2,c=sx(s,0),w=170*s;
+  x.fillStyle=cur.g;x.fillRect(0,y,300,3);
+  x.fillStyle=odd?'#0001':'#fff1';x.fillRect(0,y,300,3);
+  x.fillStyle=odd?'#d7263d':'#fff';x.fillRect(c-w*1.12,y,w*2.24,3);
+  x.fillStyle=odd?'#555c69':'#4f5663';x.fillRect(c-w,y,w*2,3);
+  if(odd){x.fillStyle='#fff';x.fillRect(c-w/3,y,4*s,3);x.fillRect(c+w/3,y,4*s,3)}
+  if(Math.abs(z-LEN)<2)for(let i=0;i<10;i++){x.fillStyle=(i+Math.floor(z))%2?'#000':'#fff';x.fillRect(c-w+i*w/5,y,w/5,3)}
+ }
+ const list=[...things.map(t=>({...t,k:1})),...shots.map(t=>({...t,k:1,ball:1})),...foes].map(o=>({...o,dz:o.d-dist})).filter(o=>o.dz>-2&&o.dz<120).sort((a,b)=>b.dz-a.dz);
+ let mine=false;
+ const me=()=>{mine=true;x.save();x.translate(150,360);if(spin>0)x.rotate(spin*12);kart(0,28,1,'#d7263d');x.restore();if(boost>0){dot('#ffb300',132,392,9);dot('#ffb300',168,392,9)}};
+ for(const o of list){
+  if(o.dz<0&&!mine)me();
+  const s=scale(o.dz),cx=sx(s,o.l),cy=150+230*s;
+  if(o.k){if(o.ball){dot('#ff3df2',cx,cy-20*s,18*s);dot('#fff',cx,cy-20*s,7*s)}else if(o.item){box('#22c1c3',cx-22*s,cy-44*s,44*s,44*s,8*s);x.fillStyle='#000';x.font=`bold ${30*s}px system-ui`;x.fillText('★',cx,cy-12*s)}else if(o.turbo){box('#ffcc00',cx-22*s,cy-44*s,44*s,44*s,8*s);x.fillStyle='#000';x.font=`bold ${30*s}px system-ui`;x.fillText('»',cx,cy-12*s)}else{box('#1b1430',cx-34*s,cy-10*s,68*s,18*s,9*s)}}
+  else kart(cx,cy,s,o.stun>0?'#888':o.c,o.n+(o.stun>0?' 💫':''));
+ }
+ if(!mine)me();
+ const place=1+foes.filter(f=>f.d>dist).length;
+ $('info').textContent=`Platz ${place} von 4, noch ${Math.max(0,Math.ceil(LEN-dist))} m${boost>0?', Turbo!':''}`;
+ if(wait>0){x.fillStyle='#fff';x.font='bold 80px system-ui';x.fillText(Math.ceil(wait),150,120)}
+}
+function loop(t){
+ if(!run)return;
+ const d=Math.min((t-last)/1000,.05);last=t;
+ if(wait>0)wait-=d;else{
+  boost-=d;spin-=d;const max=spin>0?5:boost>0?30:Math.abs(px)>1?9:21;
+  speed+=Math.max(-25*d,Math.min((boost>0?40:9)*d,max-speed));
+  px=Math.max(-1.3,Math.min(1.3,px+steer*1.7*d-bend()*speed*d*.028));
+  dist+=speed*d;
+  foes.forEach(f=>{
+   f.stun-=d;f.cool-=d;f.d+=(f.stun>0?f.v*.3:f.v)*d;
+   if(cur.lvl<5||f.cool>0||f.stun>0)return;
+   const gapM=dist-f.d;
+   if(gapM>4&&gapM<45){shots.push({d:f.d+2,l:f.l,mine:false});f.cool=14-cur.lvl+Math.random()*4}
+   else if(gapM<-6&&gapM>-35){things.push({d:f.d-2,l:f.l,mine:false});f.cool=14-cur.lvl+Math.random()*4}
+  });
+  shots=shots.filter(b=>{const old=b.d;b.d+=45*d;const hit=(o,l)=>o>old-1&&o<=b.d+1&&Math.abs(l-b.l)<.35;
+   if(b.mine){const f=foes.find(f=>hit(f.d,f.l));if(f){f.stun=1.8;return false}}
+   else if(hit(dist,px)){spin=1;speed=4;return false}
+   return b.d<old+100&&b.d<dist+110});
+  things=things.filter(o=>{
+   if(o.mine){const f=foes.find(f=>Math.abs(o.d-f.d)<1.5&&Math.abs(o.l-f.l)<.35);if(f){f.stun=1.8;return false}}
+   else if(Math.abs(o.d-dist)<1.5&&Math.abs(o.l-px)<.3){if(o.turbo)boost=2;else if(o.item){have=Math.random()<.5?'ball':'oil';button()}else{speed=5;spin=.7}return false}
+   return o.d>dist-60});
+ }
+ paint();
+ if(dist>=LEN){run=false;const p=1+foes.filter(f=>f.d>=dist).length;setTimeout(()=>menu(p==1?`🏆 Sieg auf der ${cur.n}!`:`Du bist Platz ${p} geworden. Tanke und versuch es nochmal!`),900);return}
+ requestAnimationFrame(loop);
+}
+function button(){$('fire').hidden=cur.lvl<5;$('fire').disabled=!have;$('fire').textContent=have=='ball'?'🔮 Abschießen':have=='oil'?'🛢️ Ölfleck ablegen':'Sammle eine ★-Kiste'}
+function fire(){
+ if(!run||wait>0||!have)return;
+ if(have=='ball')shots.push({d:dist+2,l:px,mine:true});else things.push({d:dist-3,l:px,mine:true});
+ have=null;button();
+}
+function race(r){have=null;spin=0;shots=[];
+ cur=r;px=0;dist=0;speed=0;boost=0;steer=0;wait=3;run=true;
+ foes=[['Ben','#1f6feb',-.6,1],['Tina','#9b36c9',.6,.6],['Rudi','#f08000',0,-.2]].map(([n,c,l,v],i)=>({n,c,l,v:r.v+v,d:6+i*3,stun:0,cool:4+i*2}));
+ things=[];for(let d=60,i=0;d<LEN-30;d+=35,i++)things.push({d,l:[-.6,0,.6][R(0,2)],turbo:i%2==0});
+ if(r.lvl>=5)for(let d=45;d<LEN-30;d+=70)things.push({d,l:[-.6,0,.6][R(0,2)],item:true});
+ for(let i=1;i<=(r.lvl-1)*2;i++)things.push({d:50+i*(LEN-100)/(r.lvl*2),l:[-.6,0,.6][R(0,2)]});
+ button();
+ show('drive');paint();last=performance.now();requestAnimationFrame(loop);
+}
+$('fire').onclick=fire;
+addEventListener('keydown',e=>{if(e.code==='Space'&&run){e.preventDefault();fire()}});
+for(const [id,v] of [['l',-1],['r',1]]){
+ $(id).onpointerdown=e=>{$(id).setPointerCapture(e.pointerId);steer=v};
+ $(id).onpointerup=$(id).onpointercancel=()=>steer=0;
+ $(id).oncontextmenu=e=>e.preventDefault();
+}
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft')steer=-1;if(e.key==='ArrowRight')steer=1});
+addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))steer=0});
+menu();
+</script>
+</body>
+</html>

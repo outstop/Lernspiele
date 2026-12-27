@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vokabel-Runner</title>
+<meta name="claude:search" content="Ein Jump-and-Run mit Französisch-Vokabeltrainer. Man läuft, springt und klettert, sammelt den Schlüssel und beantwortet Vokabelfragen für das nächste Level. Der Spielstand wird auf dem Gerät gespeichert.">
+<style>
+:root{box-sizing:border-box;--bg:#eef2fb;--fg:#17204a;--card:#fff;--acc:#2743c9;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10142b;--fg:#eef0ff;--card:#1c2245;--acc:#8fa2ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10142b;--fg:#eef0ff;--card:#1c2245;--acc:#8fa2ff;color-scheme:dark}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:720px;padding:10px}
+h1{font-size:1.3rem;margin:4px 0}
+canvas{width:100%;display:block;border:3px solid var(--fg);border-radius:6px;image-rendering:auto}
+button,textarea{font:inherit;color:var(--fg);background:var(--card);border:2px solid var(--acc);border-radius:10px;padding:10px}
+#pad{display:flex;gap:6px;margin:10px 0;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad button{flex:1;height:64px;font-size:1.5rem}
+#quiz{background:var(--card);padding:12px;border-radius:10px;margin-top:10px}
+#opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+textarea{width:100%;height:160px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main><a href="index.html" style="color:inherit">← Menü</a>
+<h1>Vokabel-Runner</h1>
+<p id="info"></p>
+<canvas id="c" width="960" height="576" aria-label="Spielfeld"></canvas>
+<button id="heal" style="margin-top:8px;width:100%">❤️ Leben auffüllen (5 richtige Vokabeln)</button>
+<div id="quiz" hidden><p id="q"></p><div id="opts"></div><p id="fb" aria-live="polite"></p><button id="back">Zurück zum Spiel</button></div>
+<div id="pad"><button data-k="l" aria-label="links">◀</button><button data-k="r" aria-label="rechts">▶</button><button data-k="u" aria-label="hoch">▲</button><button data-k="d" aria-label="runter">▼</button><button data-k="j">Sprung</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),x=$('c').getContext('2d'),T=32;x.scale(2,2);
+let text=`la maison = das Haus
+l’école = die Schule
+le collège = die weiterführende Schule
+la chambre = das Zimmer
+la cuisine = die Küche
+le frère = der Bruder
+la sœur = die Schwester
+le chien = der Hund
+le chat = die Katze
+le livre = das Buch
+la trousse = das Mäppchen
+le cahier = das Heft
+aimer = mögen
+chercher = suchen
+regarder = anschauen
+écouter = zuhören
+toujours = immer
+maintenant = jetzt
+avec = mit
+beaucoup = viel`;
+const parse=t=>t.split('\n').map(l=>l.split('=').map(s=>s.trim())).filter(a=>a.length==2&&a[0]&&a[1]);
+let words=parse(text);
+let level=1,lives=3,p,gaps,plats,lads,spikes,foes,gems,key,end,score=0,state='play',keys={},cam=0;
+try{const s=JSON.parse(localStorage.getItem('vr-save'));if(s){level=s.level;lives=s.lives;score=s.score}}catch(e){}
+const store=()=>{try{localStorage.setItem('vr-save',JSON.stringify({level,lives,score}))}catch(e){}};
+
+function build(){
+ gaps=[];plats=[];lads=[];spikes=[];foes=[];gems=[];
+ const n=3+level,keyAt=n-1;let c=8;
+ for(let i=0;i<n;i++){
+  const type=i==keyAt?3:(i+level)%4;
+  if(type==0){gaps.push([c+2,level>2?3:2])}
+  if(type==1){spikes.push((c+3)*T);if(level>3)spikes.push((c+4)*T)}
+  if(type==2){foes.push({x:(c+4)*T,a:(c+1)*T,b:(c+7)*T,v:.8+level*.25})}
+  if(type==3){plats.push({x:(c+2)*T,w:5*T,y:4*T});lads.push((c+2)*T);
+   if(i==keyAt)key={x:(c+5)*T,y:3*T,got:false};else gems.push({x:(c+5)*T,y:3*T})}
+  else gems.push({x:(c+3)*T,y:4.5*T});
+  c+=9;
+ }
+ end=(c+3)*T;spawn();
+}
+function spawn(){p={x:40,y:6*T,vx:0,vy:0,on:true,safe:40,dir:1,cp:40}}
+const solidAt=px=>!gaps.some(g=>px>g[0]*T&&px<(g[0]+g[1])*T);
+function die(){
+ lives--;store();
+ const cp=p.cp;spawn();p.x=cp;
+ if(lives<1)startQuiz('life');
+}
+function step(){
+ if(state!='play')return;
+ const mid=p.x+10,lad=lads.find(l=>Math.abs(mid-(l+16))<16&&p.y+28>=4*T-1&&p.y<7*T);
+ p.vx=((keys.r?1:0)-(keys.l?1:0))*3;if(p.vx)p.dir=Math.sign(p.vx);
+ p.x=Math.max(0,p.x+p.vx);
+ const climbing=lad!==undefined&&(keys.u||keys.d||(!p.on&&p.climb));
+ p.climb=climbing;
+ const foot=p.y+28;
+ if(climbing){p.vy=0;p.y+=((keys.d?1:0)-(keys.u?1:0))*2.5;p.y=Math.max(4*T-28,Math.min(7*T-28,p.y));p.on=p.y>=7*T-28||p.y<=4*T-28}
+ else{
+  if(keys.j&&p.on){p.vy=-9;p.on=false}
+  p.vy=Math.min(p.vy+.5,9);p.y+=p.vy;p.on=false;
+  const nf=p.y+28;
+  const floors=plats.filter(q=>p.x+20>q.x&&p.x<q.x+q.w).map(q=>q.y);
+  if(solidAt(p.x+4)||solidAt(p.x+16))floors.push(7*T);
+  for(const f of floors)if(p.vy>=0&&foot<=f+1&&nf>=f){p.y=f-28;p.vy=0;p.on=true}
+ }
+ if(p.on&&p.y==7*T-28&&solidAt(p.x-60)&&solidAt(p.x+80)&&!spikes.some(s=>Math.abs(s-p.x)<100)&&!foes.some(f=>p.x>f.a-90&&p.x<f.b+60))p.cp=p.x;
+ if(p.safe)p.safe--;
+ if(p.y>300)return die();
+ if(spikes.some(s=>p.x+16>s+4&&p.x+4<s+28&&p.y+28>7*T-10))return die();
+ for(const f of foes){
+  f.x+=f.v;if(f.x<f.a||f.x>f.b)f.v*=-1;
+  if(p.x+20>f.x&&p.x<f.x+24&&p.y+28>7*T-22){
+   if(p.vy>0){f.dead=true;p.vy=-7;score+=50}else if(!p.safe)return die();
+  }
+ }
+ foes=foes.filter(f=>!f.dead);
+ gems=gems.filter(g=>{const hit=Math.abs(g.x-p.x)<22&&Math.abs(g.y-p.y)<30;if(hit)score+=10;return !hit});
+ if(!key.got&&Math.abs(key.x-p.x)<22&&Math.abs(key.y-p.y)<30)key.got=true;
+ if(p.x>end){if(key.got)startQuiz();else p.x=end}
+}
+function R(a,b,w,h,c){x.fillStyle=c;x.fillRect(a,b,w,h)}
+function O(a,b,r,c,ry=r){x.fillStyle=c;x.beginPath();x.ellipse(a,b,r,ry,0,0,7);x.fill()}
+function P(c,...q){x.fillStyle=c;x.beginPath();x.moveTo(q[0],q[1]);for(let i=2;i<q.length;i+=2)x.lineTo(q[i],q[i+1]);x.fill()}
+const themes=[['#5ab8ff','#d9f3ff','#8fd0a0','#5cae74'],['#ff8f70','#ffe2a8','#c98a9b','#96607f'],['#141a4a','#4a4f9c','#313a78','#232a5c'],['#7fd6c2','#eafbe6','#75b98d','#3f8a68']];
+function draw(){
+ cam=Math.max(0,Math.min(p.x-180,end+100-480));
+ const n=(level-1)%4,c=themes[n],t=performance.now()/1000;
+ const g=x.createLinearGradient(0,0,0,224);g.addColorStop(0,c[0]);g.addColorStop(1,c[1]);R(0,0,480,288,g);
+ O(410,50,24,n==2?'#f4f1d0':'#ffe35c');
+ if(n==2){O(400,44,20,c[0]);for(let i=0;i<40;i++)R(i*97%480,i*53%140,2,2,'#fff')}
+ else for(let i=0;i<4;i++){const a=((i*170+t*8-cam*.1)%640+640)%640-80,b=30+i%3*25;O(a,b,28,'#ffffffd0',12);O(a+18,b-7,18,'#ffffffd0',13)}
+ [[.2,c[2],170,90],[.45,c[3],210,60]].forEach(([s,col,y,h])=>{for(let i=-1;i<5;i++){const a=i*160-(cam*s)%160;O(a+80,y+30,120,col,h)}R(0,y+25,480,80,col)});
+ x.save();x.translate(-cam,0);
+ gaps.forEach(([a,w])=>{R(a*T,240,w*T,48,'#1f6fd0');for(let i=0;i<w*4;i++)O(a*T+i*8+4,241+Math.sin(t*4+i)*2,6,'#7cc4ff',3)});
+ for(let i=Math.floor(cam/T);i*T<cam+490;i++)if(solidAt(i*T+16)){const a=i*T;R(a,224,T,64,'#94603a');O(a+9,248,4,'#7a4b2b',3);O(a+23,268,5,'#b07c50',3);R(a,224,T,9,'#48b04a');for(let j=0;j<4;j++)P('#48b04a',a+j*8,233,a+j*8+4,238,a+j*8+8,233);R(a,224,T,3,'#8ee06a')}
+ plats.forEach(q=>{R(q.x,q.y,q.w,12,'#7d2f25');for(let a=0;a<q.w;a+=20)R(q.x+a+1,q.y+1,18,8,'#d9604a')});
+ lads.forEach(l=>{R(l+5,128,5,96,'#7a4b22');R(l+22,128,5,96,'#7a4b22');for(let y=134;y<224;y+=12){R(l+5,y,22,4,'#c78a48')}});
+ spikes.forEach(s=>{for(let i=0;i<3;i++){const a=s+i*11;P('#e8edf5',a,224,a+5,207,a+5,224);P('#7d879c',a+5,207,a+10,224,a+5,224)}});
+ foes.forEach(f=>{const a=f.x+12,h=Math.sin(t*9+f.a)*2,d=Math.sign(f.v);
+  O(a-7,221,6,'#3d1466',3);O(a+7,221,6,'#3d1466',3);P('#ffd27a',a-10,206,a-9,194+h,a-3,203);P('#ffd27a',a+10,206,a+9,194+h,a+3,203);
+  O(a,211+h/2,13,'#9b45d9',11-h/2);for(const e of[-5,5]){O(a+e,208+h/2,4,'#fff');O(a+e+d*1.5,208+h/2,2,'#111')}R(a-5,215,10,2,'#2b0b47')});
+ gems.forEach(q=>{const a=q.x+10,b=q.y+14+Math.sin(t*3+q.x)*3,w=8*Math.abs(Math.cos(t*2+q.x))+2;P('#00c2b2',a,b-9,a+w,b,a,b+9,a-w,b);P('#b5fff5',a,b-9,a,b,a-w,b)});
+ if(!key.got){const a=key.x+6,b=key.y+14+Math.sin(t*3)*3;O(a,b,12,'#fff6');O(a,b,7,'#ffc400');O(a,b,3,'#7a5a00');R(a+5,b-2,15,4,'#ffc400');R(a+15,b+2,4,5,'#ffc400')}
+ const dx=end+8;O(dx+22,166,26,'#8b8f9e');R(dx-4,166,52,58,'#8b8f9e');O(dx+22,168,19,key.got?'#ffe9a0':'#5a3418');R(dx+3,168,38,56,key.got?'#ffe9a0':'#7a4a24');
+ if(!key.got){R(dx+21,150,2,74,'#4a2a10');O(dx+33,196,3,'#ffd21f')}
+ if(!(p.safe%8>3)){
+  const s=p.on&&p.vx?Math.sin(t*16)*5:p.on?0:5;
+  x.save();x.translate(p.x+10,p.y);x.scale(p.dir,1);
+  R(-6+s*.6,20,5,7,'#23305e');R(1-s*.6,20,5,7,'#23305e');O(-3+s,27,5,'#5a2d12',3);O(4-s,27,5,'#5a2d12',3);
+  R(-11,11,5,10,'#e0a526');R(-7,11,14,11,'#e63946');R(-1+s*.5,13,4,8,'#ffd9b3');
+  O(0,5,8,'#ffd9b3');O(-1,1,9,'#2743c9',5);R(2,1,10,3,'#1b2f8f');O(4,6,1.5,'#111');R(3,9,4,1,'#a4503c');
+  x.restore();
+ }
+ x.restore();
+ $('heal').disabled=lives>=3||state!='play';
+ $('info').textContent=`Level ${level} · ${'❤️'.repeat(lives)+'🖤'.repeat(3-lives)} · Punkte ${score} · ${key.got?'Lauf zur offenen Tür!':'Hol den Schlüssel (Leiter hoch).'}`;
+}
+const mix=a=>a.map(v=>[Math.random(),v]).sort((a,b)=>a[0]-b[0]).map(v=>v[1]);
+let qs,qi,right,mode,round=0;
+function startQuiz(m='level'){mode=m;round++;state='quiz';keys={};$('quiz').hidden=false;$('pad').hidden=true;$('back').hidden=!(m=='life'&&lives>0);qs=mix(words);while(qs.length<10)qs.push(...mix(words));if(m=='level')qs.length=10;qi=0;right=0;ask()}
+function close_(){round++;state='play';keys={};$('quiz').hidden=true;$('pad').hidden=false}
+$('heal').onclick=()=>{$('heal').blur();startQuiz('life')};$('back').onclick=close_;
+function ask(){
+ const w=qs[qi],from=level==1?0:level==2?1:Math.random()<.5?0:1,to=1-from;
+ $('q').textContent=`${mode=='level'?`Level-Prüfung: ${right} von 10 richtig`:`Neues Leben: ${right} von 5 richtig`}. Was heißt „${w[from]}“?`;$('fb').textContent='';$('opts').innerHTML='';
+ const others=mix([...new Set(words.map(v=>v[to]).filter(v=>v!=w[to]))]).slice(0,5);
+ mix([w[to],...others]).forEach(o=>{const b=document.createElement('button');b.textContent=o;b.onclick=()=>{
+  [...$('opts').children].forEach(e=>e.disabled=true);
+  const ok=o==w[to];if(ok)right++;
+  $('fb').textContent=ok?'✅ Richtig!':`❌ Richtig wäre: ${w[to]}`;
+  const r=round;setTimeout(()=>{if(r!=round)return;
+   if(mode=='life'){if(right>=5){lives++;store();close_();return}if(!ok)qs.push(w);if(++qi>=qs.length)qs.push(...mix(words));ask()}
+   else{if(right>=10){finish();return}if(!ok)qs.push(w);qi++;ask()}},ok?700:1800)};$('opts').append(b)});
+}
+function finish(){
+ $('q').textContent='Alle 10 Vokabeln richtig. Die Tür geht auf!';$('back').hidden=true;$('opts').innerHTML='';$('fb').textContent='';
+ const b=document.createElement('button');b.textContent='Nächstes Level';
+ b.onclick=()=>{level++;lives=3;store();build();close_()};
+ $('opts').append(b);
+}
+const map={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d',' ':'j'};
+for(const ev of ['keydown','keyup'])addEventListener(ev,e=>{const k=map[e.key];if(k&&e.target.tagName!='TEXTAREA'&&state=='play'){keys[k]=ev=='keydown';e.preventDefault()}});
+document.querySelectorAll('#pad button').forEach(b=>{const s=v=>e=>{e.preventDefault();keys[b.dataset.k]=v};b.onpointerdown=s(true);b.onpointerup=b.onpointercancel=b.onpointerleave=s(false);b.oncontextmenu=e=>e.preventDefault()});
+let last=performance.now(),acc=0;
+function loop(t){acc+=Math.min(t-last,100);last=t;while(acc>16.6){step();acc-=16.6}draw();requestAnimationFrame(loop)}
+build();if(lives<1)startQuiz('life');requestAnimationFrame(loop);
+</script>
+</body>
+</html>
